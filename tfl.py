@@ -1,3 +1,4 @@
+import os
 import re
 try:
     import truststore
@@ -8,10 +9,28 @@ import requests
 
 BASE = "https://tennisforlife.ca"
 AJAX = f"{BASE}/wp-admin/admin-ajax.php"
-# The booker switches to the next account only if a login is rejected.
-ACCOUNTS = [
-    ("duanchao45@gmail.com", "100189558@Dc"),
-]
+ACCOUNTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "accounts.txt")
+
+
+def load_accounts():
+    """One 'email password' pair per line in accounts.txt (kept out of git).
+    The booker switches to the next account only if a login is rejected."""
+    accounts = []
+    try:
+        with open(ACCOUNTS_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    email, password = line.split(None, 1)
+                    accounts.append((email, password))
+    except FileNotFoundError:
+        pass
+    if not accounts:
+        raise SystemExit(f"No accounts found. Put 'email password' lines in {ACCOUNTS_FILE}")
+    return accounts
+
+
+ACCOUNTS = load_accounts()
 EMAIL, PASSWORD = ACCOUNTS[0]
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 

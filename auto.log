@@ -33,3 +33,13 @@
 12-01 20:34:54.244 next: 20261208 21.5 opens Tue 12-01 21:30
 12-01 20:40:19.437 auto booker started
 12-01 20:40:19.438 next: 20261209 21.5 opens Wed 12-02 21:30
+12-01 20:45:09.996 auto booker started
+12-01 20:45:09.997 next: 20261208 21.5 opens Tue 12-01 21:30
+12-01 21:15:10.098 next: 20261208 21.5 opens Tue 12-01 21:30
+12-01 21:21:26.472 auto booker started
+12-01 21:21:26.473 next: 20261208 21.5 opens Tue 12-01 21:30
+12-01 21:27:32.645 logged in as duanchao45@gmail.com nonce a4e2cdd750
+12-01 21:29:59.529 20261208 21.5: firing on courts ['15', '65'] durations [90]
+12-01 21:30:08.603 20261208 21.5 court 15: conflict (taken)
+12-01 21:30:10.184 20261208 21.5 court 65: conflict (taken)
+12-01 21:30:11.190 next: 20261209 21.5 opens Wed 12-02 21:30

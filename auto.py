@@ -1,5 +1,6 @@
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, date
 
 try:
@@ -100,13 +101,13 @@ class Client:
             log("calendar error", repr(e))
             return None
 
-    def book(self, ds, t, court, durations):
-        """Returns 'booked', 'range', 'conflict', 'skip' or 'error'."""
+    def prepare(self, ds, t, court, durations):
+        """Steps 1-2. Returns ('ready', payload), or 'retry'/'skip'/'error' with a message."""
         s, cfg, ts = self.s, self.cfg, tstr(t)
         r1 = s.post(AJAX, data={"action": "tc_get_available_duration", "date": ds, "time": ts,
                                 "court": court, "nonce": cfg["nonce"]}, headers=H, timeout=15)
         if r1.status_code != 200 or not r1.text.strip():
-            return "skip", f"step1 {r1.status_code}"
+            return "retry", f"step1 {r1.status_code}"
         d = r1.json()
         offered = [int(v) for v in re.findall(r'value="(\d+)"', d.get("options", ""))]
         dur = next((x for x in durations if x in offered), None)
@@ -119,8 +120,14 @@ class Client:
             return "error", f"step2 {r2.status_code}"
         p = r2.json()
         participant, ptype = pick_participant(p.get("options", ""))
+        return "ready", (d["slot_id"], p["token"], participant, ptype, dur)
+
+    def commit(self, ds, t, court, payload):
+        """Step 3 plus payment. Returns 'booked', 'range', 'conflict' or 'error'."""
+        s, ts = self.s, tstr(t)
+        slot_id, token, participant, ptype, dur = payload
         r3 = s.post(AJAX, data={"action": "tc_book_court", "date": ds, "time": ts, "court": court,
-                                "security_token": p["token"], "slot_id": d["slot_id"],
+                                "security_token": token, "slot_id": slot_id,
                                 "booking_participant": participant, "duration": str(dur),
                                 "booking_participant_type": ptype},
                     headers={"Referer": f"{BASE}/court-booking/"}, timeout=30, allow_redirects=True)
@@ -138,21 +145,38 @@ class Client:
         return "booked", f"{dur} min, paid, {pmsg}"
 
     def try_slot(self, ds, t, courts, until, durations):
-        """Keep hitting courts for (ds, t) until booked, all taken, or `until`."""
+        """Keep hitting courts for (ds, t) until booked, all taken, or `until`.
+        Steps 1-2 run for all courts at once; step 3 and payment run one court at a time,
+        because each new booking replaces the cart and must not be paid twice."""
         pending = list(dict.fromkeys(courts))
-        while pending and time.time() < until:
-            for court in list(pending):
-                try:
-                    res, msg = self.book(ds, t, court, durations)
-                except Exception as e:
-                    res, msg = "error", repr(e)
-                if res != "range":
-                    log(f"{ds} {tstr(t)} court {court}: {res} ({msg})")
-                if res == "booked":
-                    return True
-                if res in ("conflict", "skip"):
-                    pending.remove(court)
-            time.sleep(1.0)
+        with ThreadPoolExecutor(max_workers=max(1, len(pending))) as pool:
+            while pending and time.time() < until:
+                futures = {pool.submit(self.prepare, ds, t, c, durations): c for c in pending}
+                ready = []
+                for f in as_completed(futures):
+                    court = futures[f]
+                    try:
+                        res, val = f.result()
+                    except Exception as e:
+                        res, val = "error", repr(e)
+                    if res == "ready":
+                        ready.append((court, val))
+                        continue
+                    log(f"{ds} {tstr(t)} court {court}: {res} ({val})")
+                    if res == "skip":
+                        pending.remove(court)
+                for court, payload in ready:
+                    try:
+                        res, msg = self.commit(ds, t, court, payload)
+                    except Exception as e:
+                        res, msg = "error", repr(e)
+                    if res != "range":
+                        log(f"{ds} {tstr(t)} court {court}: {res} ({msg})")
+                    if res == "booked":
+                        return True
+                    if res == "conflict":
+                        pending.remove(court)
+                time.sleep(1.0)
         return False
 
 
