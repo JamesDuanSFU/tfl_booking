@@ -8,22 +8,27 @@ import requests
 
 BASE = "https://tennisforlife.ca"
 AJAX = f"{BASE}/wp-admin/admin-ajax.php"
-EMAIL = "duanchao45@gmail.com"
-PASSWORD = "100189558@Dc"
+# The booker switches to the next account only if a login is rejected.
+ACCOUNTS = [
+    ("duanchao45@gmail.com", "100189558@Dc"),
+]
+EMAIL, PASSWORD = ACCOUNTS[0]
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
-def login():
+def login(email=None, password=None):
+    email = email or EMAIL
+    password = password or PASSWORD
     s = requests.Session()
     s.headers["User-Agent"] = UA
     r = s.get(f"{BASE}/my-account/", timeout=20)
     nonce = re.search(r'woocommerce-login-nonce" value="([^"]+)"', r.text).group(1)
     s.post(f"{BASE}/my-account/", data={
-        "username": EMAIL, "password": PASSWORD,
+        "username": email, "password": password,
         "woocommerce-login-nonce": nonce, "_wp_http_referer": "/my-account/", "login": "Sign in",
     }, timeout=20)
     if not any(c.name.startswith("wordpress_logged_in") for c in s.cookies):
-        raise RuntimeError("login failed")
+        raise RuntimeError("login failed for " + email)
     return s
 
 

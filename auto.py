@@ -10,8 +10,9 @@ except ImportError:  # Python 3.7 and 3.8
 # Mountain time, including daylight saving, no matter what timezone the PC is set to.
 LOCAL = ZoneInfo("America/Edmonton")
 
-from tfl import login, get_config, get_calendar, parse_buttons, pay_cart, AJAX, BASE
+from tfl import login, get_config, get_calendar, parse_buttons, pay_cart, AJAX, BASE, ACCOUNTS
 
+# Used only when the booking form does not list a participant for the logged-in account.
 PARTICIPANT = "10853"
 KNOWN_COURTS = ["15", "63", "64", "65"]
 NIGHT_DURATIONS = [90]              # 9:30 pm slot: 1.5 hours only
@@ -50,21 +51,43 @@ def targets(d):
     return [(NIGHT, NIGHT_DURATIONS)]
 
 
+def pick_participant(options):
+    """Participant id and type from the booking form for the account that is logged in."""
+    tags = re.findall(r"<[^>]*data-booking-participant-type[^>]*>", options)
+    found = []
+    for tag in tags:
+        typ = re.search(r'data-booking-participant-type="([^"]*)"', tag)
+        val = re.search(r'value="([^"]*)"', tag)
+        if typ and val:
+            found.append((val.group(1), typ.group(1)))
+    for pid, typ in found:
+        if pid == PARTICIPANT:
+            return pid, typ
+    if found:
+        return found[0]
+    return PARTICIPANT, "user"
+
+
 class Client:
     def __init__(self):
         self.s = None
         self.cfg = None
         self.at = 0
+        self.account_i = 0
 
     def ensure(self, max_age=1200):
         while self.s is None or time.time() - self.at > max_age:
+            email, password = ACCOUNTS[self.account_i]
             try:
-                self.s = login()
+                self.s = login(email, password)
                 self.cfg = get_config(self.s)
                 self.at = time.time()
-                log("logged in, nonce", self.cfg["nonce"])
+                log("logged in as", email, "nonce", self.cfg["nonce"])
             except Exception as e:
-                log("login error, retrying", repr(e))
+                log("login error for", email, repr(e))
+                if self.account_i + 1 < len(ACCOUNTS):
+                    self.account_i += 1
+                    log("switching to", ACCOUNTS[self.account_i][0])
                 time.sleep(2)
 
     def open_courts(self, ds, t):
@@ -95,10 +118,10 @@ class Client:
         if r2.status_code != 200:
             return "error", f"step2 {r2.status_code}"
         p = r2.json()
-        ptype = "family" if f'data-booking-participant-type="family" value="{PARTICIPANT}"' in p["options"] else "user"
+        participant, ptype = pick_participant(p.get("options", ""))
         r3 = s.post(AJAX, data={"action": "tc_book_court", "date": ds, "time": ts, "court": court,
                                 "security_token": p["token"], "slot_id": d["slot_id"],
-                                "booking_participant": PARTICIPANT, "duration": str(dur),
+                                "booking_participant": participant, "duration": str(dur),
                                 "booking_participant_type": ptype},
                     headers={"Referer": f"{BASE}/court-booking/"}, timeout=30, allow_redirects=True)
         if "booking_range_error" in r3.url:
